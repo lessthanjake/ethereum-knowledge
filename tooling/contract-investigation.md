@@ -72,6 +72,47 @@ cast sig "Transfer(address,address,uint256)"
 cast logs --rpc-url $RPC --address $ADDR --from-block $DEPLOY_BLOCK --to-block latest
 ```
 
+### Scanning a wallet's history with a contract
+
+To answer "did wallet W ever transact token T", filter `Transfer` logs by the wallet as `topic[1]` (from) and `topic[2]` (to). The wallet address is padded left to 32 bytes:
+
+```
+topic[0] = 0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef  # Transfer
+topic[1] = 0x000000000000000000000000<wallet>                                  # indexed from
+topic[2] = 0x000000000000000000000000<wallet>                                  # indexed to
+topic[3] = tokenId (ERC-721) or absent (ERC-20)
+```
+
+**Always chunk small (≤10k blocks) and cross-verify on a second RPC.** Public RPCs silently return `[]` for queries they can't fully serve — see `reference/rpc_endpoints.md` for the table of which endpoints lied. A "zero hits" answer that wasn't validated against a known-positive case is worthless.
+
+### Indexer alternative: Blockscout (no API key)
+
+Useful as an independent check or when log scanning is flaky. Free, no signup:
+
+```bash
+# Token metadata (name, symbol, supply, holders)
+curl -s "https://eth.blockscout.com/api/v2/tokens/$ADDR"
+
+# All transfers for a token (paginated, 50 per page)
+curl -s "https://eth.blockscout.com/api/v2/tokens/$ADDR/transfers"
+
+# Current NFT holdings for an address, filtered to one collection
+curl -s "https://eth.blockscout.com/api/v2/addresses/$WALLET/nft/collections?type=ERC-721"
+
+# Contract creation tx (gives you the deploy block to bound a log scan)
+curl -s "https://eth.blockscout.com/api/v2/addresses/$ADDR" | jq .creation_transaction_hash
+```
+
+Caveat: Blockscout's `/addresses/{w}/token-transfers?token={t}` filter returned empty in testing even for active tokens — prefer scanning the token's transfer feed and filtering client-side, or query the address feed without the token filter.
+
+### Etherscan API note
+
+V1 endpoints (`api.etherscan.io/api?...`) are deprecated and now return `"NOTOK"` with a migration hint. Use V2 with explicit `chainid`:
+
+```bash
+curl "https://api.etherscan.io/v2/api?chainid=1&module=account&action=tokennfttx&contractaddress=$ADDR&address=$WALLET&apikey=$KEY"
+```
+
 ## Step 7: ENS Reverse Lookup
 
 ```bash
